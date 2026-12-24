@@ -1,0 +1,60 @@
+# Publie Obole (version web) sur GitHub Pages.
+# Paquets et moteur sont chiffrés : la mise en ligne s'arrête si un paquet lisible
+# en clair se trouve dans le site.
+name: Publier la version web
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: true
+jobs:
+  publier:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploiement.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Préparer le site
+        run: |
+          mkdir -p _site
+          cp -R index.* beta .nojekyll _site/
+      - name: Réunir et vérifier le paquet du jeu
+        run: |
+          set -eu
+          cat paquet/debut paquet/fin > _site/index.pck
+          sha256sum --check paquet/empreinte.sha256
+          cp version-obole.json _site/
+      - name: Réunir et vérifier les paquets des bêtas
+        run: |
+          set -eu
+          for d in _site/index.beta-*/; do
+            [ -d "${d}paquet" ] || continue
+            cat "${d}paquet/debut" "${d}paquet/fin" > "${d}index.pck"
+            (cd "$d" && sha256sum --check paquet/empreinte.sha256)
+            rm -r "${d}paquet"
+          done
+      - name: Refuser tout paquet lisible en clair
+        run: |
+          set -eu
+          python3 - <<'FIN'
+          from pathlib import Path
+          paquets = list(Path("_site").rglob("*.pck"))
+          assert paquets, "aucun paquet"
+          for p in paquets:
+              t = p.open("rb").read(24)
+              assert t[:4] == b"GDPC" and t[20] & 1, f"paquet en clair : {p}"
+              print("chiffré :", p)
+          FIN
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deploiement
+        uses: actions/deploy-pages@v4
