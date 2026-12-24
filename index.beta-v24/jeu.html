@@ -413,7 +413,7 @@ window.addEventListener('obole-attente-fin', () => {
 // Avec destination (retours-beta.json) : ni bouton ni fiche, envoi automatique annoncé au chargement.
 (() => {
     'use strict';
-    const NUMERO = '23', CLE = 'obole.beta.bilan.'+NUMERO;
+    const NUMERO = '24', CLE = 'obole.beta.bilan.'+NUMERO;
     const RETOURS = typeof {"url": "https://docs.google.com/forms/d/e/1FAIpQLSeOGTlbOfEKRk5KOCtWxsGdMwyBtq_kN4THfG0LidNHnPBvMw/formResponse", "champ": "entry.2142863235"} === 'undefined' ? null : {"url": "https://docs.google.com/forms/d/e/1FAIpQLSeOGTlbOfEKRk5KOCtWxsGdMwyBtq_kN4THfG0LidNHnPBvMw/formResponse", "champ": "entry.2142863235"}, AUTO = Boolean(RETOURS);
     const el = (type, id, parent) => {
         const e = document.createElement(type);
@@ -595,11 +595,21 @@ window.addEventListener('obole-attente-fin', () => {
         occupe = false;
     }
     const expedier = raison => { empaqueter(raison); vider(); };
+    // Les attentes, même si le joueur renonce avant de jouer : c'est là qu'on le perd.
+    let attente = false;
+    function direAttente(raison) {
+        if (!AUTO || attente) return;
+        attente = true;
+        file.push(JSON.stringify({v:NUMERO,joueur,page:page_id,partie:parties.length,raison,n:++rang,le:new Date().toISOString(),
+            attente:{appareil:appareil(),ms:Math.round(performance.now()),moteur:Math.round(moteur),contenu:window.oboleContenu?.mesures,etapes:chargement}}));
+        garder();
+    }
     if (AUTO) {
         fiche.remove(); bouton.remove();
         vider();
         document.addEventListener('visibilitychange', () => {
             if (document.visibilityState!=='hidden') return;
+            direAttente('renoncé');
             empaqueter('sortie');
             // La page peut être fermée juste après. Un paquet non confirmé reste sur le
             // téléphone et repart à la prochaine ouverture ; les doublons ont le même numéro.
@@ -647,6 +657,8 @@ window.addEventListener('obole-attente-fin', () => {
             chargement = {...JSON.parse(json),prepares:this.prepares,utilises:this.utilises};
             if (!p) debut();
             p.chargement = chargement;
+            direAttente('chargé');
+            vider();
         },
         afficher(json) {
             const d = JSON.parse(json);
@@ -879,10 +891,96 @@ window.addEventListener('obole-attente-fin', () => {
     };
 })();
 
+// Télécharge le reste du jeu derrière le menu (scripts/core/contenu_web.gd).
+// PAQUETS : [{nom, url, octets}], « partie » puis « suite ». Le nom des fichiers suit
+// leur contenu : une nouvelle bêta ne fait retélécharger que ce qui a changé.
+(() => {
+    'use strict';
+    const PAQUETS = [{"nom": "partie", "url": "../index.contenu/partie-e58adb7f9e01.pck", "octets": 65996892}, {"nom": "suite", "url": "../index.contenu/suite-9f05eb065314.pck", "octets": 32531676}], CACHE = 'obole-contenu';
+    const q = PAQUETS.map(p => ({...p, recus:0, donnees:null, pret:false}));
+    const mesures = {}, t0 = performance.now(), depuis = () => Math.round(performance.now()-t0);
+    const attendre = ms => new Promise(k => setTimeout(k, ms));
+    let panne = 0, lance = false;
+    // Trois échecs pour ouvrir un paquet arrivé entier (mémoire pleine) : abandonner et le dire,
+    // plutôt que de retélécharger sans fin sur le forfait du joueur.
+    const rate = p => { p.rates = (p.rates || 0) + 1; panne = p.rates > 2 ? 2 : 1; };
+
+    async function garde() { try { return await caches.open(CACHE); } catch (_) { return null; } }
+    async function telecharger(p) {
+        const c = await garde(), url = new URL(p.url, location.href).href;
+        const deja = await c?.match(url).catch(() => null);
+        if (deja) {
+            const b = await deja.arrayBuffer();
+            if (b.byteLength === p.octets) { p.recus = p.octets; mesures[p.nom+'_cache'] = 1; return b; }
+            await c.delete(url);
+        }
+        // XMLHttpRequest : l'avancement sans traiter chaque morceau ici, bien plus rapide
+        // qu'un fetch lu au fil de l'eau quand le processeur est lent.
+        p.recus = 0;
+        const b = await new Promise((oui, non) => {
+            const x = new XMLHttpRequest();
+            x.open('GET', url);
+            x.responseType = 'arraybuffer';
+            x.onprogress = e => { p.recus = Math.min(e.loaded, p.octets * .999); veille(); };
+            x.onload = () => x.status === 200 && x.response?.byteLength === p.octets ? oui(x.response) : non(new Error('HTTP '+x.status));
+            x.onerror = x.onabort = () => non(new Error('coupure'));
+            // Connexion figée sans erreur : recommencer après 20 s sans rien recevoir.
+            let garde;
+            const veille = () => { clearTimeout(garde); garde = setTimeout(() => x.abort(), 20000); };
+            x.onloadend = () => clearTimeout(garde);
+            veille();
+            x.send();
+        });
+        p.recus = p.octets;
+        // Sans attendre : le jeu n'a pas besoin que le téléphone l'ait rangé.
+        c?.put(url, new Response(b, {headers:{'Content-Type':'application/octet-stream'}})).catch(() => {});
+        return b;
+    }
+    async function menage() {
+        const c = await garde(), utiles = q.map(p => new URL(p.url, location.href).href);
+        for (const r of await c?.keys().catch(() => []) || []) if (!utiles.includes(r.url)) await c.delete(r);
+    }
+    async function obtenir(p) {
+        for (let essai = 0; !p.donnees; essai++) {
+            try { p.donnees = await telecharger(p); if (panne < 2) panne = 0; mesures[p.nom] = depuis(); }
+            catch (_) { if (panne < 2) panne = 1; p.recus = 0; await attendre(Math.min(8000, 1000 << essai)); }
+        }
+    }
+    const ligne = () => [...q.map(p => (p.recus/p.octets).toFixed(3)), ...q.map(p => p.pret ? 1 : 0), panne].join('|');
+    window.oboleContenu = {
+        mesures,
+        // Le premier paquet d'abord : ne rien lui prendre avant qu'il soit arrivé.
+        progres(recus, total) { if (total > 0 && recus >= total) this.lancer(); },
+        async lancer() {
+            if (lance) return;
+            lance = true;
+            mesures.menu = depuis();
+            for (const p of q) await obtenir(p);
+            menage().catch(() => {});
+        },
+        relancer(k) { const p = q[k]; rate(p); if (panne > 1) { p.pret = false; p.donnees = null; return; } p.donnees = null; p.pret = false; p.recus = 0; caches?.delete?.(CACHE); obtenir(p); },
+        // Appelé par le jeu dix fois par seconde. Dépose au plus un paquet par appel.
+        etat() {
+            this.lancer();
+            const p = q.find(p => p.donnees && !p.pret);
+            if (p) {
+                if (panne > 1 || performance.now() < (p.apres || 0)) return ligne();
+                try {
+                    engine.copyToFS('/obole-'+p.nom+'.pck', p.donnees);
+                    p.pret = true;
+                    p.donnees = true;
+                    panne = 0;
+                } catch (e) { console.error('Contenu : dépôt impossible', e); rate(p); p.apres = performance.now() + 2000; }
+            }
+            return ligne();
+        }
+    };
+})();
+
 </script>
 <script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":["--","telephone=1"],"canvasResizePolicy":0,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"../index.moteur-5dadc9c869/moteur","experimentalVK":false,"fileSizes":{"index.pck":134452364,"../index.moteur-5dadc9c869/moteur.wasm":39513306},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4,"mainPack":"index.pck"};
+const GODOT_CONFIG = {"args":["--","telephone=1"],"canvasResizePolicy":0,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"../index.moteur-5dadc9c869/moteur","experimentalVK":false,"fileSizes":{"index.pck":11332892,"../index.moteur-5dadc9c869/moteur.wasm":39513306},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4,"mainPack":"index.pck"};
 const GODOT_THREADS_ENABLED = false;
 
 if (GODOT_CONFIG.canvasResizePolicy === 2 && navigator.maxTouchPoints > 0 &&
@@ -1026,6 +1124,7 @@ const engine = new Engine(GODOT_CONFIG);
 		setStatusMode('progress');
 		engine.startGame({
 			'onProgress': function (current, total) {
+				window.oboleContenu?.progres(current, total);
 				if (current > 0 && total > 0) {
 					statusProgress.value = current;
 					statusProgress.max = total;
