@@ -269,6 +269,9 @@ window.addEventListener('obole-attente-fin', () => {
 // Avant la copie finale, Emscripten relit SCISSOR_TEST et DRAW_FRAMEBUFFER_BINDING.
 // Ces lectures peuvent attendre le GPU. Suivre les commandes sur le seul contexte
 // WebGL 2 d'Obole et laisser le navigateur répondre pour tout état inconnu.
+// Godot redemande aussi à chaque image si le même tampon est complet : cette question
+// attend le GPU. La réponse « complet » est gardée jusqu'au prochain changement d'attache
+// ou de stockage.
 (() => {
   "use strict";
   const canvas = document.getElementById("canvas");
@@ -282,7 +285,8 @@ window.addEventListener('obole-attente-fin', () => {
 
     let ciseaux, cible;
     let tampons = new WeakSet();
-    const {enable, disable, createFramebuffer, bindFramebuffer, deleteFramebuffer, getParameter} = gl;
+    let complets = new WeakSet();
+    const {enable, disable, createFramebuffer, bindFramebuffer, deleteFramebuffer, getParameter, checkFramebufferStatus} = gl;
     gl.enable = function (cap) {
       enable.call(this, cap);
       if (cap === gl.SCISSOR_TEST) ciseaux = true;
@@ -314,9 +318,52 @@ window.addEventListener('obole-attente-fin', () => {
       if (cle === gl.DRAW_FRAMEBUFFER_BINDING && cible !== undefined && !gl.isContextLost()) return cible;
       return getParameter.call(this, cle);
     };
+    gl.checkFramebufferStatus = function (point) {
+      const dessin = point === gl.FRAMEBUFFER || point === gl.DRAW_FRAMEBUFFER;
+      if (dessin && cible && complets.has(cible) && !gl.isContextLost()) return gl.FRAMEBUFFER_COMPLETE;
+      const etat = checkFramebufferStatus.call(this, point);
+      if (dessin && cible && etat === gl.FRAMEBUFFER_COMPLETE) complets.add(cible);
+      return etat;
+    };
+    // Tout ce qui peut rendre un tampon incomplet efface les réponses gardées.
+    const revoir = () => { complets = new WeakSet(); };
+    const attachees = new WeakSet();
+    const noter = a => { for (const x of a) if (x instanceof WebGLTexture) attachees.add(x); };
+    for (const nom of ["framebufferTexture2D", "framebufferTextureLayer", "framebufferRenderbuffer",
+        "renderbufferStorage", "renderbufferStorageMultisample", "texStorage2D", "texStorage3D",
+        "copyTexImage2D", "compressedTexImage2D", "compressedTexImage3D", "deleteTexture", "deleteRenderbuffer"]) {
+      const appel = gl[nom];
+      gl[nom] = function (...a) { revoir(); if (nom.startsWith("framebuffer")) noter(a); return appel.apply(this, a); };
+    }
+    // Godot recharge aussi, à chaque image, de petites textures de données : elles ne
+    // comptent que si elles sont attachées à un tampon. Changer les niveaux d'une texture
+    // attachée peut aussi rendre son tampon incomplet.
+    const liens = {[gl.TEXTURE_2D]: gl.TEXTURE_BINDING_2D, [gl.TEXTURE_2D_ARRAY]: gl.TEXTURE_BINDING_2D_ARRAY};
+    for (const nom of ["texImage2D", "texImage3D", "texParameteri", "texParameterf"]) {
+      const appel = gl[nom], reglage = nom.startsWith("texParameter");
+      gl[nom] = function (...a) {
+        if (!reglage || a[1] === gl.TEXTURE_BASE_LEVEL || a[1] === gl.TEXTURE_MAX_LEVEL) {
+          const lien = liens[a[0]];
+          if (!lien || attachees.has(getParameter.call(gl, lien))) revoir();
+        }
+        return appel.apply(this, a);
+      };
+    }
+    const {getExtension} = gl;
+    gl.getExtension = function (nom) {
+      const e = getExtension.call(this, nom);
+      // Ces extensions attachent aussi des images, sans passer par le contexte.
+      for (const attache of ["framebufferTextureMultiviewOVR", "framebufferTexture2DMultisampleEXT", "renderbufferStorageMultisampleEXT"]) {
+        if (!e || typeof e[attache] !== "function" || Object.hasOwn(e, attache)) continue;
+        const appel = e[attache];
+        e[attache] = function (...a) { revoir(); noter(a); return appel.apply(this, a); };
+      }
+      return e;
+    };
     function oublier() {
       ciseaux = cible = undefined;
       tampons = new WeakSet();
+      complets = new WeakSet();
     }
     canvas.addEventListener("webglcontextlost", oublier);
     canvas.addEventListener("webglcontextrestored", oublier);
@@ -327,7 +374,7 @@ window.addEventListener('obole-attente-fin', () => {
 <script src="index.js"></script>
 		<script>
 if (window.top !== window) {
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index.moteur-5dadc9c869/moteur","experimentalVK":false,"fileSizes":{"index.pck":135626716,"index.moteur-5dadc9c869/moteur.wasm":39513306},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4,"serviceWorker":"index.service.worker.js","mainPack":"index.pck"};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index.moteur-5dadc9c869/moteur","experimentalVK":false,"fileSizes":{"index.pck":144287804,"index.moteur-5dadc9c869/moteur.wasm":39513306},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4,"serviceWorker":"index.service.worker.js","mainPack":"index.pck"};
 const GODOT_THREADS_ENABLED = false;
 
 if (GODOT_CONFIG.canvasResizePolicy === 2 && navigator.maxTouchPoints > 0 &&

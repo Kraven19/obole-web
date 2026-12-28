@@ -4,7 +4,7 @@
 // Incrementing CACHE_VERSION will kick off the install event and force
 // previously cached resources to be updated from the network.
 /** @type {string} */
-const CACHE_VERSION = 'obole-20261224141805-paysage-chiffre';
+const CACHE_VERSION = 'obole-20261228003023-paysage-chiffre';
 /** @type {string} */
 const CACHE_PREFIX = 'Obole-sw-cache-';
 const CACHE_NAME = CACHE_PREFIX + CACHE_VERSION;
