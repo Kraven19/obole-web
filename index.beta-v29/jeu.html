@@ -2,6 +2,52 @@
 <html lang="en">
 	<head>
 		<meta charset="utf-8">
+<script>
+// Débuter le moteur et le menu en parallèle de la lecture de la page et du JS.
+// Seul le chargeur des deux fichiers immuables de Godot passe ici.
+(() => {
+    'use strict';
+    const noms = ["../index.moteur-5dadc9c869/moteur.wasm", "index.pck"];
+    const enCours = new Map(), cacheNom = 'obole-demarrage-beta';
+    const absolue = f => new URL(f,location.href).href;
+    const urls = noms.map(absolue);
+    const ouvrir = async () => {
+        try { return await globalThis.caches?.open(cacheNom); } catch (_) { return null; }
+    };
+    async function prendre(fichier) {
+        const url = absolue(fichier), cache = await ouvrir();
+        const present = await cache?.match(url).catch(() => null);
+        if (present && present.ok && present.body) return present;
+        const reponse = await fetch(url, {cache:'force-cache'});
+        if (cache && reponse.ok) {
+            // Ne pas attendre l'écriture. Godot compile le flux wasm pendant le transfert.
+            cache.put(url,reponse.clone()).then(async () => {
+                for (const cle of await cache.keys()) {
+                    if (!urls.includes(cle.url)) await cache.delete(cle);
+                }
+            }).catch(()=>{});
+        }
+        return reponse;
+    }
+    for (const nom of noms) enCours.set(nom,prendre(nom).catch(()=>null));
+    window.oboleFichier = async fichier => {
+        const promesse = enCours.get(fichier);
+        enCours.delete(fichier);
+        if (promesse) {
+            const reponse = await promesse;
+            if (reponse?.ok) return reponse;
+        }
+        // Une tentative suivante ne doit pas relire une réponse interrompue.
+        if (noms.includes(fichier)) {
+            const cache = await ouvrir();
+            await cache?.delete(absolue(fichier)).catch(()=>{});
+            return fetch(fichier,{cache:'reload'});
+        }
+        return fetch(fichier);
+    };
+})();
+
+</script>
 		<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0, viewport-fit=cover">
 		<title>Obole</title>
 		<style>
@@ -460,7 +506,7 @@ window.addEventListener('obole-attente-fin', () => {
 // Avec destination (retours-beta.json) : ni bouton ni fiche, envoi automatique annoncé au chargement.
 (() => {
     'use strict';
-    const NUMERO = '28', MODE = 'beta';
+    const NUMERO = '29', MODE = 'beta';
     if (MODE!=='beta' || !/^[1-9]\d*$/.test(NUMERO)) return;
     const CLE = 'obole.beta.bilan.'+NUMERO, FILE = 'obole.beta.file.v'+NUMERO;
     const RETOURS = typeof {"url": "https://docs.google.com/forms/d/e/1FAIpQLSeOGTlbOfEKRk5KOCtWxsGdMwyBtq_kN4THfG0LidNHnPBvMw/formResponse", "champ": "entry.2142863235"} === 'undefined' ? null : {"url": "https://docs.google.com/forms/d/e/1FAIpQLSeOGTlbOfEKRk5KOCtWxsGdMwyBtq_kN4THfG0LidNHnPBvMw/formResponse", "champ": "entry.2142863235"}, AUTO = Boolean(RETOURS);
@@ -1200,7 +1246,7 @@ window.addEventListener('obole-attente-fin', () => {
 // leur contenu : une nouvelle bêta ne fait retélécharger que ce qui a changé.
 (() => {
     'use strict';
-    const PAQUETS = [{"nom": "partie", "url": "../index.contenu/partie-b520583e3f57.pck", "octets": 69358860}, {"nom": "suite", "url": "../index.contenu/suite-f5adc1cfb10d.pck", "octets": 31885644}], CACHE = 'obole-contenu';
+    const PAQUETS = [{"nom": "partie", "url": "../index.contenu/partie-fd8637d8b28d.pck", "octets": 73504604, "maj": {"base": "../index.contenu/partie-b520583e3f57.pck", "url": "../index.contenu/maj-36fc4de12fae11ca7ba0ec60.bin", "octets": 4227459, "sha256": "fd8637d8b28d9af90a41ed52e56faca227ceff05bf486be1ba0024be5f006ee5"}}, {"nom": "suite", "url": "../index.contenu/suite-c61a4cbed05e.pck", "octets": 31885628, "maj": {"base": "../index.contenu/suite-f5adc1cfb10d.pck", "url": "../index.contenu/maj-5050ff92d69c1a67b18670d3.bin", "octets": 117562, "sha256": "c61a4cbed05e103def5932e5e6e13290113e6691e7611b6b42068e61765e60bb"}}], CACHE = 'obole-contenu';
     const q = PAQUETS.map(p => ({...p, recus:0, donnees:null, pret:false}));
     const mesures = {}, t0 = performance.now(), depuis = () => Math.round(performance.now()-t0);
     const attendre = ms => new Promise(k => setTimeout(k, ms));
@@ -1210,14 +1256,61 @@ window.addEventListener('obole-attente-fin', () => {
     const rate = p => { p.rates = (p.rates || 0) + 1; panne = p.rates > 2 ? 2 : 1; };
 
     async function garde() { try { return await caches.open(CACHE); } catch (_) { return null; } }
+    // Si le téléphone possède la bêta précédente, ne transférer que les différences.
+    // Le résultat doit avoir exactement l'empreinte de l'export complet.
+    async function actualiser(p, c) {
+        if (!p.maj || !c || !globalThis.crypto?.subtle || p.sansMaj) return null;
+        const m = p.maj;
+        const ancienne = await c.match(new URL(m.base, location.href).href);
+        if (!ancienne) return null;
+        const annuler = new AbortController();
+        const garde = setTimeout(()=>annuler.abort(),20000);
+        let delta;
+        try {
+            const r = await fetch(m.url,{signal:annuler.signal});
+            if (!r.ok) return null;
+            delta = await r.arrayBuffer();
+        } finally { clearTimeout(garde); }
+        if (delta.byteLength !== m.octets) return null;
+        const base = new Uint8Array(await ancienne.arrayBuffer());
+        const sortie = new Uint8Array(p.octets), vue = new DataView(delta);
+        let i = 0, pos = 0;
+        const entier = () => { const n = vue.getUint32(i,true); i += 4; return n; };
+        while (i < vue.byteLength) {
+            const taille = entier();
+            sortie.set(new Uint8Array(delta,i,taille),pos);
+            i += taille; pos += taille;
+            if (i < vue.byteLength) {
+                const debut = entier(), n = entier();
+                if (debut+n > base.length) return null;
+                sortie.set(base.subarray(debut,debut+n),pos);
+                pos += n;
+            }
+        }
+        if (pos !== p.octets) return null;
+        const somme = new Uint8Array(await crypto.subtle.digest('SHA-256',sortie));
+        if (Array.from(somme,x=>x.toString(16).padStart(2,'0')).join('') !== m.sha256) return null;
+        mesures[p.nom+'_maj'] = m.octets;
+        return sortie.buffer;
+    }
+    function ranger(c,url,b) {
+        c?.put(url,new Response(b,{headers:{'Content-Type':'application/octet-stream'}})).catch(()=>{});
+    }
     async function telecharger(p) {
         const c = await garde(), url = new URL(p.url, location.href).href;
-        const deja = await c?.match(url).catch(() => null);
+        const deja = !p.sansMaj && await c?.match(url).catch(() => null);
         if (deja) {
-            const b = await deja.arrayBuffer();
-            if (b.byteLength === p.octets) { p.recus = p.octets; mesures[p.nom+'_cache'] = 1; return b; }
-            await c.delete(url);
+            const b = await deja.arrayBuffer().catch(()=>null);
+            if (b?.byteLength === p.octets) { p.recus = p.octets; mesures[p.nom+'_cache'] = 1; return b; }
+            await c.delete(url).catch(()=>{});
         }
+        const maj = await actualiser(p,c).catch(()=>null);
+        if (maj) {
+            p.recus = p.octets;
+            ranger(c,url,maj);
+            return maj;
+        }
+        p.sansMaj = true;
         // XMLHttpRequest : l'avancement sans traiter chaque morceau ici, bien plus rapide
         // qu'un fetch lu au fil de l'eau quand le processeur est lent.
         p.recus = 0;
@@ -1225,7 +1318,7 @@ window.addEventListener('obole-attente-fin', () => {
             const x = new XMLHttpRequest();
             x.open('GET', url);
             x.responseType = 'arraybuffer';
-            x.onprogress = e => { p.recus = Math.min(e.loaded, p.octets * .999); veille(); };
+            x.onprogress = e => { p.recus = Math.min(e.loaded, p.octets * .999); if (p.recus >= p.octets * .72) p.suite?.(); veille(); };
             x.onload = () => x.status === 200 && x.response?.byteLength === p.octets ? oui(x.response) : non(new Error('HTTP '+x.status));
             x.onerror = x.onabort = () => non(new Error('coupure'));
             // Connexion figée sans erreur : recommencer après 20 s sans rien recevoir.
@@ -1237,7 +1330,7 @@ window.addEventListener('obole-attente-fin', () => {
         });
         p.recus = p.octets;
         // Sans attendre : le jeu n'a pas besoin que le téléphone l'ait rangé.
-        c?.put(url, new Response(b, {headers:{'Content-Type':'application/octet-stream'}})).catch(() => {});
+        ranger(c,url,b);
         return b;
     }
     async function menage() {
@@ -1259,12 +1352,15 @@ window.addEventListener('obole-attente-fin', () => {
             if (lance) return;
             lance = true;
             mesures.menu = depuis();
-            // Une lecture de scène peut bloquer le fil JS plusieurs secondes.
-            // Partir ensemble après le menu pour ne pas retarder la seconde requête.
-            await Promise.all(q.map(obtenir));
+            // Donner l'avance à la partie. La suite arrive pendant la préparation de la scène.
+            // Le cache, un transfert sans progression et les reprises passent aussi par ici.
+            let suite;
+            q[0].suite = () => suite ??= obtenir(q[1]);
+            await obtenir(q[0]);
+            await q[0].suite();
             menage().catch(() => {});
         },
-        relancer(k) { const p = q[k]; rate(p); if (panne > 1) { p.pret = false; p.donnees = null; return; } p.donnees = null; p.pret = false; p.recus = 0; caches?.delete?.(CACHE); obtenir(p); },
+        relancer(k) { const p = q[k]; rate(p); if (panne > 1) { p.pret = false; p.donnees = null; return; } p.donnees = null; p.pret = false; p.recus = 0; p.sansMaj = true; obtenir(p); },
         // Appelé par le jeu dix fois par seconde. Dépose au plus un paquet par appel.
         etat() {
             this.lancer();
@@ -1286,7 +1382,7 @@ window.addEventListener('obole-attente-fin', () => {
 </script>
 <script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":["--","telephone=1"],"canvasResizePolicy":0,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"../index.moteur-5dadc9c869/moteur","experimentalVK":false,"fileSizes":{"index.pck":20579756,"../index.moteur-5dadc9c869/moteur.wasm":39513306},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4,"mainPack":"index.pck"};
+const GODOT_CONFIG = {"args":["--","telephone=1"],"canvasResizePolicy":0,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"../index.moteur-5dadc9c869/moteur","experimentalVK":false,"fileSizes":{"index.pck":13205820,"../index.moteur-5dadc9c869/moteur.wasm":39513306},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4,"mainPack":"index.pck"};
 const GODOT_THREADS_ENABLED = false;
 
 if (GODOT_CONFIG.canvasResizePolicy === 2 && navigator.maxTouchPoints > 0 &&
