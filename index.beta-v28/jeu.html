@@ -455,13 +455,19 @@ window.addEventListener('obole-attente-fin', () => {
   };
 })();
 
-// Compteurs de la bêta statique. Ils restent sur ce téléphone.
+// Compteurs de la bêta statique. Le mode de la page vient du manifeste de l’export.
 // Sans destination : seul l'appui sur « Envoyer le bilan » ouvre le partage du système.
 // Avec destination (retours-beta.json) : ni bouton ni fiche, envoi automatique annoncé au chargement.
 (() => {
     'use strict';
-    const NUMERO = '27', CLE = 'obole.beta.bilan.'+NUMERO;
+    const NUMERO = '28', MODE = 'beta';
+    if (MODE!=='beta' || !/^[1-9]\d*$/.test(NUMERO)) return;
+    const CLE = 'obole.beta.bilan.'+NUMERO, FILE = 'obole.beta.file.v'+NUMERO;
     const RETOURS = typeof {"url": "https://docs.google.com/forms/d/e/1FAIpQLSeOGTlbOfEKRk5KOCtWxsGdMwyBtq_kN4THfG0LidNHnPBvMw/formResponse", "champ": "entry.2142863235"} === 'undefined' ? null : {"url": "https://docs.google.com/forms/d/e/1FAIpQLSeOGTlbOfEKRk5KOCtWxsGdMwyBtq_kN4THfG0LidNHnPBvMw/formResponse", "champ": "entry.2142863235"}, AUTO = Boolean(RETOURS);
+    const simulation = RETOURS?.simulation===true;
+    const version = (simulation?'Simulation locale · ':'')+'Bêta v'+NUMERO;
+    const entete = {v:NUMERO,mode:MODE,...(simulation?{simulation:true}:{})};
+    if (simulation) window.oboleSimulation = {retours:[],scores:[]};
     const el = (type, id, parent) => {
         const e = document.createElement(type);
         e.id = id;
@@ -501,7 +507,7 @@ window.addEventListener('obole-attente-fin', () => {
     const MINIMUM = 60e6; // une minute de jeu mesurée
     // Safari peut recharger la page faute de mémoire. Retrouver alors le bilan perdu.
     let ancien = '';
-    try { ancien = localStorage.getItem(CLE) || ''; localStorage.removeItem(CLE); } catch (_) {}
+    if (!AUTO) try { ancien = localStorage.getItem(CLE) || ''; localStorage.removeItem(CLE); } catch (_) {}
 
     const nb = (v, d=1) => (Number(v)||0).toFixed(d).replace('.',',');
     const sec = ms => nb(ms/1000)+' s';
@@ -527,6 +533,7 @@ window.addEventListener('obole-attente-fin', () => {
         ];
     }
     function appareil() {
+        if (simulation) return 'Appareil de test';
         const ua = navigator.userAgent;
         const nav = (ua.match(/(?:iPhone OS|CPU OS|Android) [\d_.]+/)||['ordinateur'])[0].replace(/_/g,'.');
         const ver = (ua.match(/(?:Version|CriOS|Chrome)\/[\d.]+/)||[''])[0];
@@ -612,13 +619,27 @@ window.addEventListener('obole-attente-fin', () => {
     const hasard = () => Array.from(crypto.getRandomValues(new Uint8Array(6)),x=>x.toString(16).padStart(2,'0')).join('');
     let joueur = hasard();
     const page_id = hasard();
-    // Numéro tiré au hasard sur ce téléphone : relie ses parties entre elles, sans dire qui joue.
-    try { joueur = localStorage.getItem('obole.beta.joueur') || joueur; localStorage.setItem('obole.beta.joueur',joueur); } catch (_) {}
-    try { if (AUTO) file = JSON.parse(localStorage.getItem('obole.beta.file')||'[]').slice(-20); } catch (_) {}
-    const garder = () => { try { localStorage.setItem('obole.beta.file',JSON.stringify(file.slice(-20))); } catch (_) {} };
+    // Un numéro aléatoire distinct du classement. Aucune reprise d'une file
+    // d'une autre version, ni des données du joueur dans une simulation.
+    const identifiant = id => typeof id==='string' && /^[0-9a-f]{12}$/.test(id);
+    if (AUTO && !simulation) try {
+        const id = localStorage.getItem('obole.beta.joueur');
+        if (identifiant(id)) joueur = id;
+        else localStorage.setItem('obole.beta.joueur',joueur);
+        const attente = JSON.parse(localStorage.getItem(FILE)||'[]');
+        if (Array.isArray(attente)) file = attente.slice(-20).filter(t=>{
+            try {
+                const d = JSON.parse(t);
+                return d.v===NUMERO && d.mode===MODE && !d.simulation && d.joueur===joueur && identifiant(d.page);
+            } catch (_) { return false; }
+        });
+    } catch (_) {}
+    const garder = () => {
+        if (!simulation) try { localStorage.setItem(FILE,JSON.stringify(file.slice(-20))); } catch (_) {}
+    };
     function empaqueter(raison) {
         if (!AUTO || !(journaux.length || p?.n)) return;
-        const tete = {v:NUMERO,joueur,page:page_id,partie:parties.length,raison};
+        const tete = {...entete,joueur,page:page_id,partie:parties.length,raison};
         const corps = JSON.stringify(journaux);
         journaux = [];
         parti = performance.now();
@@ -628,13 +649,15 @@ window.addEventListener('obole-attente-fin', () => {
         garder();
     }
     const formulaire = t => new URLSearchParams({[RETOURS.champ]:t});
+    let avisAffiche = false;
     async function vider() {
-        if (occupe) return;
+        if (occupe || !avisAffiche) return;
         occupe = true;
         try {
             while (file.length) {
                 const t = file[0];
-                await fetch(RETOURS.url,{method:'POST',mode:'no-cors',credentials:'omit',referrerPolicy:'no-referrer',keepalive:true,body:formulaire(t)});
+                if (simulation) window.oboleSimulation.retours.push(JSON.parse(t));
+                else await fetch(RETOURS.url,{method:'POST',mode:'no-cors',credentials:'omit',referrerPolicy:'no-referrer',keepalive:true,body:formulaire(t)});
                 if (file[0]===t) file.shift();
                 garder();
             }
@@ -647,13 +670,12 @@ window.addEventListener('obole-attente-fin', () => {
     function direAttente(raison) {
         if (!AUTO || attente) return;
         attente = true;
-        file.push(JSON.stringify({v:NUMERO,joueur,page:page_id,partie:parties.length,raison,n:++rang,le:new Date().toISOString(),
+        file.push(JSON.stringify({...entete,joueur,page:page_id,partie:parties.length,raison,n:++rang,le:new Date().toISOString(),
             attente:{appareil:appareil(),ms:Math.round(performance.now()),moteur:Math.round(moteur),contenu:window.oboleContenu?.mesures,etapes:chargement}}));
         garder();
     }
     if (AUTO) {
         fiche.remove(); bouton.remove();
-        vider();
         document.addEventListener('visibilitychange', () => {
             if (document.visibilityState!=='hidden') return;
             direAttente('renoncé');
@@ -662,31 +684,58 @@ window.addEventListener('obole-attente-fin', () => {
             // téléphone et repart à la prochaine ouverture ; les doublons ont le même numéro.
             vider();
         });
-        const avis = el('div','avis-beta',document.body);
-        avis.textContent = 'Version d’essai. Le type d’appareil, la fluidité et le déroulé des parties sont envoyés automatiquement au créateur du jeu, sans ton nom.\n© Obole, tous droits réservés. Bêta privée, ne pas redistribuer.';
-        // Pendant le chargement, le bas de l'écran est libre : lisible sans gêner.
-        avis.style.cssText = 'position:fixed;z-index:95;left:8%;right:8%;bottom:10px;padding:8px 14px;border-radius:10px;background:#080307cc;white-space:pre-line;text-align:center;font:16px/1.35 Georgia,serif;color:#ffe4ae;pointer-events:none';
     }
+    const avis = el('div','avis-beta',document.body);
+    avis.setAttribute('role','note');
+    const envoiAuto = 'Le créateur reçoit automatiquement via Google Forms le type d’appareil, les performances et le déroulé de tes parties, avec un numéro aléatoire. Le classement public est facultatif.';
+    avis.textContent = version+' · '+(simulation?'Bilans et scores de test en mémoire, sans envoi.':AUTO?envoiAuto:'Bilan local, partage au choix.');
+    avis.style.cssText = 'position:fixed;z-index:95;left:6%;right:6%;bottom:8px;padding:6px 12px;border-radius:10px;background:#080307dd;text-align:center;font:clamp(12px,2.1vw,16px)/1.3 Georgia,serif;color:#ffe4ae;pointer-events:none';
+    // Attendre un premier affichage réel, même pour les envois hors ligne.
+    const annonce = new Promise(resolve=>{
+        function afficherAvis() {
+            if (document.hidden) {
+                document.addEventListener('visibilitychange',afficherAvis,{once:true});
+                return;
+            }
+            requestAnimationFrame(()=>requestAnimationFrame(()=>{
+                if (document.hidden) return afficherAvis();
+                avisAffiche = true;
+                if (AUTO) vider();
+                resolve();
+            }));
+        }
+        afficherAvis();
+    });
+    // Garder uniquement les champs du contrat JournalBeta. Une information
+    // ajoutée ailleurs dans le jeu ne part pas implicitement vers le formulaire.
+    const choisir = (d,cles) => Object.fromEntries(cles.filter(c=>Object.hasOwn(d,c)).map(c=>[c,d[c]]));
+    const mesures = d => Object.fromEntries(Object.entries(d).filter(([,v])=>Number.isFinite(v)));
+    const champsFin = ['rive','points','temps','niveau','tues','chalques','chalques_gagnes','armes','objets',
+        'degats_par_arme','degats_recus','quilles_record','sarcophages','oracles','victoire','cause_mort','ixions','geryons'];
     let origine, jeu = 0, page = 0;
     function compterJeu(){jeu++; requestAnimationFrame(compterJeu);}
     function compterPage(){page++; parent.requestAnimationFrame(compterPage);}
     window.oboleBilan = {
+        version:NUMERO, mode:MODE, simulation, annonce,
         erreurs:0, pertes:0, automatique:AUTO,
         journal(json) {
-            const d = JSON.parse(json);
+            const source = JSON.parse(json);
+            if (source.mode && source.mode!==MODE) return;
+            const d = choisir(source,['t','trajet','moments','sauts','glissades','camera','quittee']);
+            if (source.fin) {
+                d.fin = choisir(source.fin,champsFin);
+                if (source.fin.pari) d.fin.pari = choisir(source.fin.pari,['date','titre','valeur','unite','medaille','reprise','premier','meilleur']);
+            }
             d.partie = parties.length;
-            journaux.push(d);
+            if (AUTO) journaux.push(d);
             if (d.fin) window.oboleClassement?.fin(d.fin.points,d.quittee,d.fin.pari);
             if (d.fin) expedier(d.quittee?'quittée':'fin');
             else if (performance.now()-parti>REGULIER) expedier('en jeu');
         },
         demarrer(){
             // Sur le menu : une ligne courte sous les boutons, jusqu'au départ de la partie.
-            const avis = document.getElementById('avis-beta');
-            if (avis) {
-                avis.textContent = 'Essai : fluidité et parties envoyées au créateur, sans ton nom · © Obole, ne pas redistribuer';
-                avis.style.cssText += ';left:4%;right:4%;bottom:3px;padding:0;background:none;font-size:14px;white-space:nowrap;text-shadow:0 1px 3px #000,0 0 6px #000';
-            }
+            if (AUTO && !simulation) avis.textContent = version+' · Appareil, fluidité et parties transmis au créateur via Google Forms avec un numéro aléatoire.';
+            avis.style.cssText += ';left:4%;right:4%;bottom:3px;padding:0;background:none;font-size:clamp(11px,1.5vw,14px);text-shadow:0 1px 3px #000,0 0 6px #000';
             window.oboleClassement?.pret();
             moteur = origine = performance.now();
             requestAnimationFrame(compterJeu);
@@ -701,7 +750,9 @@ window.addEventListener('obole-attente-fin', () => {
             return mesure;
         },
         set lancement(json) {
-            chargement = {...JSON.parse(json),prepares:this.prepares,utilises:this.utilises};
+            const d = JSON.parse(json);
+            if (d.mode && d.mode!==MODE) return;
+            chargement = mesures({...d,prepares:this.prepares,utilises:this.utilises});
             if (!p) debut();
             p.chargement = chargement;
             direAttente('chargé');
@@ -710,7 +761,8 @@ window.addEventListener('obole-attente-fin', () => {
         afficher(json) {
             const d = JSON.parse(json);
             // Le temps de chargement peut arriver avant ou après ce signal.
-            if (d.evenement==='depart') { window.oboleClassement?.depart(); document.getElementById('avis-beta')?.remove(); }
+            if (d.mode && d.mode!==MODE) return;
+            if (d.evenement==='depart') { window.oboleClassement?.depart(); annonce.then(()=>avis.remove()); }
             if (d.evenement==='depart' && (!p || p.n)) debut();
             if (!p) return;
             // Pause, défaite ou victoire. Un choix rapide de niveau ne compte pas.
@@ -748,10 +800,18 @@ window.addEventListener('obole-attente-fin', () => {
 (() => {
     'use strict';
     const C = typeof {"url": "https://docs.google.com/forms/d/e/1FAIpQLSeVdQ7-QMFPD5zAXVp5lR2tkfen-YftW6KUA-hIbQeIKb7ATg/formResponse", "champ": "entry.2029870571", "lecture": "https://docs.google.com/spreadsheets/d/1rcp4tZKXf2Wygr2e17262UvFl3Ul0hYoq11nQf70Ueg/gviz/tq?tqx=out:csv&gid=404713843&headers=1"} === 'undefined' ? null : {"url": "https://docs.google.com/forms/d/e/1FAIpQLSeVdQ7-QMFPD5zAXVp5lR2tkfen-YftW6KUA-hIbQeIKb7ATg/formResponse", "champ": "entry.2029870571", "lecture": "https://docs.google.com/spreadsheets/d/1rcp4tZKXf2Wygr2e17262UvFl3Ul0hYoq11nQf70Ueg/gviz/tq?tqx=out:csv&gid=404713843&headers=1"};
-    if (!C) return;
-    const lire = (k,d) => { try { return localStorage.getItem('obole.classement.'+k) || d; } catch (_) { return d; } };
-    const ecrire = (k,v) => { try { localStorage.setItem('obole.classement.'+k,v); } catch (_) {} };
-    const moi = lire('id',Array.from(crypto.getRandomValues(new Uint8Array(6)),x=>x.toString(16).padStart(2,'0')).join(''));
+    const bilan = window.oboleBilan;
+    if (!C || bilan?.mode!=='beta' || Boolean(C.simulation)!==bilan.simulation) return;
+    const avecParis = true;
+    const entete = {v:bilan.version,mode:bilan.mode,...(bilan.simulation?{simulation:true}:{})};
+    // Garder le pseudo et les choix du joueur. Un ancien record ne devient
+    // jamais un score réalisé sur la nouvelle version.
+    const cleLocale = k => 'obole.classement.'+(['record','publie','paris'].includes(k)?'v'+entete.v+'.':'')+k;
+    const lire = (k,d) => { try { return !bilan.simulation && localStorage.getItem(cleLocale(k)) || d; } catch (_) { return d; } };
+    const ecrire = (k,v) => { if (!bilan.simulation) try { localStorage.setItem(cleLocale(k),v); } catch (_) {} };
+    const ancienId = lire('id','');
+    const moi = /^[0-9a-f]{12}$/.test(ancienId) ? ancienId :
+        Array.from(crypto.getRandomValues(new Uint8Array(6)),x=>x.toString(16).padStart(2,'0')).join('');
     ecrire('id',moi);
     let pseudo = lire('pseudo',''), record = Number(lire('record',0)) || 0, publie = lire('publie',''), dernier = 0, table = [], etat = '', partie = 0;
     const aujourdhui = () => {
@@ -800,7 +860,9 @@ window.addEventListener('obole-attente-fin', () => {
         const mots = simple(t).split(/[^\p{L}]+/u).filter(Boolean), colle = simple(mots.join(''));
         return PARTOUT.some(x=>colle.includes(x)) || [...mots,colle].some(x=>ENTIERS.includes(x));
     };
-    const montrer = t => grossier(t) ? 'Joueur' : t;
+    const valide = t => typeof t==='string' && t.length>0 && net(t)===t && !grossier(t) && t.replace(/\D/g,'').length<8;
+    if (!valide(pseudo)) pseudo = '';
+    if (!score(record)) record = 0;
     const nb = v => v.toLocaleString('fr-FR');
     const el = (type,parent,texte='',classe='') => {
         const e = document.createElement(type);
@@ -862,7 +924,7 @@ window.addEventListener('obole-attente-fin', () => {
             if (typeof id!=='string' || !/^[0-9a-f]{12}$/.test(id) || !score(points) ||
                 (mode==='libre' && !points) || typeof nom!=='string' || !net(nom)) return;
             const a = m.get(id);
-            m.set(id,{id,pseudo:montrer(net(nom)),points:a && mode==='premier' ? a.points : Math.max(points,a?.points||0)});
+            m.set(id,{id,pseudo:valide(nom) ? nom : 'Joueur',points:a && mode==='premier' ? a.points : Math.max(points,a?.points||0)});
         };
         for (const d of lignes) {
             if (mode==='libre') {
@@ -901,16 +963,14 @@ window.addEventListener('obole-attente-fin', () => {
         ranger();
         dessiner();
         try {
-            const r = await fetch(C.lecture,{credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store'});
-            if (!r.ok) throw 0;
-            const texte = await r.text();
+            const texte = bilan.simulation ? '' : await lireFeuille();
             if (numero!==requete) return false;
-            lignes = [];
+            lignes = bilan.simulation ? [...window.oboleSimulation.scores] : [];
             for (const [,cellule] of texte.matchAll(/"((?:[^"]|"")*)"/g)) {
                 if (cellule.length>1024) continue;
                 try {
                     const d = JSON.parse(cellule.replace(/""/g,'"'));
-                    if (d && typeof d==='object' && !Array.isArray(d)) lignes.push(d);
+                    if (d?.mode==='beta' && d.v===entete.v && !d.simulation) lignes.push(d);
                 } catch (_) {}
             }
             lue = true;
@@ -924,12 +984,22 @@ window.addEventListener('obole-attente-fin', () => {
         dessiner();
         return lue;
     }
+    async function lireFeuille() {
+        const r = await fetch(C.lecture,{credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store'});
+        if (!r.ok) throw 0;
+        return r.text();
+    }
+    async function envoyer(donnees) {
+        if (bilan.simulation) window.oboleSimulation.scores.push(JSON.parse(donnees));
+        else await fetch(C.url,{method:'POST',mode:'no-cors',credentials:'omit',referrerPolicy:'no-referrer',keepalive:true,
+            body:new URLSearchParams({[C.champ]:donnees})});
+    }
     async function publier() {
+        await bilan.annonce;
         const cle = pseudo+'/'+record;
         if (!pseudo || !record || publie===cle) return;
         try {
-            await fetch(C.url,{method:'POST',mode:'no-cors',credentials:'omit',referrerPolicy:'no-referrer',keepalive:true,
-                body:new URLSearchParams({[C.champ]:JSON.stringify({id:moi,pseudo,points:record})})});
+            await envoyer(JSON.stringify({...entete,id:moi,pseudo,points:record}));
             ecrire('publie',publie = cle);
         } catch (_) {} // hors ligne : repart à la prochaine ouverture
     }
@@ -937,14 +1007,15 @@ window.addEventListener('obole-attente-fin', () => {
     // empêche aussi une ancienne bêta de compter ces scores en partie libre.
     const enCours = new Set();
     async function publierPari(d) {
-        if (!inscrit || !pseudo || !d) return;
+        if (!avecParis || !inscrit || !pseudo || !d) return;
+        await bilan.annonce;
+        if (!inscrit || !pseudo) return;
         const {jour,premier,meilleur} = d;
-        const donnees = JSON.stringify({id:moi,pseudo,type:'rive1',jour,premier,meilleur});
+        const donnees = JSON.stringify({...entete,id:moi,pseudo,type:'rive1',jour,premier,meilleur});
         if (d.envoye===donnees || enCours.has(donnees)) return;
         enCours.add(donnees);
         try {
-            await fetch(C.url,{method:'POST',mode:'no-cors',credentials:'omit',referrerPolicy:'no-referrer',keepalive:true,
-                body:new URLSearchParams({[C.champ]:donnees})});
+            await envoyer(donnees);
             const actuel = paris.find(p=>p.jour===jour);
             if (actuel && actuel.premier===premier && actuel.meilleur===meilleur) actuel.envoye = donnees;
             ecrire('paris',JSON.stringify(paris));
@@ -954,10 +1025,11 @@ window.addEventListener('obole-attente-fin', () => {
     function partager(d,parent) {
         const titre = mode==='premier'?'Premier essai':'Meilleur essai';
         const detail = mode==='premier' ? d.debut : d.sommet;
-        const texte = ['OBOLE · '+(d.titre || 'Rive du jour')+' · '+d.jour.split('-').reverse().join('/'),
+        const texte = ['OBOLE · Bêta v'+entete.v+' · '+(d.titre || 'Rive du jour')+' · '+d.jour.split('-').reverse().join('/'),
             titre+' · '+nb(d[mode])+' points'+(detail?' · '+detail:''),'À toi de défier Charon !'].join('\n');
         const b = el('button',parent,'Partager mon résultat','second');
         b.addEventListener('click',async () => {
+            if (bilan.simulation) { el('p',parent,texte,'copie'); b.remove(); return; }
             if (navigator.share) {
                 try { await navigator.share({text:texte}); return; }
                 catch (e) { if (e.name==='AbortError') return; }
@@ -977,9 +1049,10 @@ window.addEventListener('obole-attente-fin', () => {
         changer ||= saisie !== undefined && Boolean(pseudo);
         carte.replaceChildren();
         const defi = mode!=='libre', d = monPari();
-        el('h2',carte,defi?'Rive du jour · '+jour.split('-').reverse().join('/'):'Classement');
+        el('h2',carte,(defi?'Rive du jour · '+jour.split('-').reverse().join('/'):'Classement')+' · Bêta v'+entete.v);
         const choix = el('div',carte,'','choix');
         for (const [cle,texte] of [['libre','Partie libre'],['premier','Défi · premier essai'],['meilleur','Défi · meilleur essai']]) {
+            if (!avecParis && cle!=='libre') continue;
             const b = el('button',choix,texte,mode===cle?'':'second');
             b.setAttribute('aria-pressed',String(mode===cle));
             b.addEventListener('click',()=>{
@@ -1003,8 +1076,8 @@ window.addEventListener('obole-attente-fin', () => {
             f.addEventListener('submit', e => {
                 e.preventDefault();
                 const v = net(champ.value);
-                if (!v || grossier(v)) {
-                    avis.textContent = 'Choisis un autre pseudo, avec des lettres ou des chiffres.';
+                if (!valide(v) || champ.value.includes('@')) {
+                    avis.textContent = 'Choisis un pseudo sans coordonnées personnelles.';
                     return champ.focus();
                 }
                 ecrire('pseudo',pseudo = v);
@@ -1016,7 +1089,8 @@ window.addEventListener('obole-attente-fin', () => {
                 if (dernier && bouton.classList.contains('rival') && !defi && !finDuJour) defier();
                 dessiner();
             });
-            const avis = el('p',carte,'Ton pseudo et ton record en partie libre seront visibles par les autres joueurs.');
+            const avis = el('p',carte,bilan.simulation?'Simulation locale. Utilise un pseudo fictif.':
+                'En validant, tu publies ton pseudo et tes records libres. La feuille Google accessible par lien contient aussi un numéro aléatoire et la date. Évite ton vrai nom.');
         }
         if (defi && d) {
             const partage = el('div',carte,'','partage');
@@ -1050,6 +1124,14 @@ window.addEventListener('obole-attente-fin', () => {
         if (pseudo && !changer) {
             const b = el('button',bas,'Changer de pseudo','second');
             b.addEventListener('click',()=>dessiner(true));
+            el('button',bas,'Quitter le classement','second').addEventListener('click',()=>{
+                ecrire('pseudo',pseudo='');
+                ecrire('defis','non');
+                inscrit = false;
+                ranger();
+                dessiner();
+            });
+            if (!bilan.simulation) el('p',carte,'Quitter arrête les prochains envois de scores. Les scores déjà publiés restent visibles.');
         }
         el('button',bas,'Fermer').addEventListener('click',fermer);
     }
@@ -1076,7 +1158,7 @@ window.addEventListener('obole-attente-fin', () => {
         fin(points,quittee,pari) {
             bouton.hidden = false;
             if (pari!==undefined) {
-                if (!dateValide(pari?.date)) return;
+                if (!avecParis || !dateValide(pari?.date)) return;
                 jour = pari.date;
                 mode = 'meilleur';
                 if (quittee || pari.reprise || !score(points) || !noterPari(pari,points)) return;
@@ -1118,7 +1200,7 @@ window.addEventListener('obole-attente-fin', () => {
 // leur contenu : une nouvelle bêta ne fait retélécharger que ce qui a changé.
 (() => {
     'use strict';
-    const PAQUETS = [{"nom": "partie", "url": "../index.contenu/partie-8e40973d98e6.pck", "octets": 69358860}, {"nom": "suite", "url": "../index.contenu/suite-58e99528f51e.pck", "octets": 31885628}], CACHE = 'obole-contenu';
+    const PAQUETS = [{"nom": "partie", "url": "../index.contenu/partie-b520583e3f57.pck", "octets": 69358860}, {"nom": "suite", "url": "../index.contenu/suite-f5adc1cfb10d.pck", "octets": 31885644}], CACHE = 'obole-contenu';
     const q = PAQUETS.map(p => ({...p, recus:0, donnees:null, pret:false}));
     const mesures = {}, t0 = performance.now(), depuis = () => Math.round(performance.now()-t0);
     const attendre = ms => new Promise(k => setTimeout(k, ms));
@@ -1204,7 +1286,7 @@ window.addEventListener('obole-attente-fin', () => {
 </script>
 <script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":["--","telephone=1"],"canvasResizePolicy":0,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"../index.moteur-5dadc9c869/moteur","experimentalVK":false,"fileSizes":{"index.pck":20578780,"../index.moteur-5dadc9c869/moteur.wasm":39513306},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4,"mainPack":"index.pck"};
+const GODOT_CONFIG = {"args":["--","telephone=1"],"canvasResizePolicy":0,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"../index.moteur-5dadc9c869/moteur","experimentalVK":false,"fileSizes":{"index.pck":20579756,"../index.moteur-5dadc9c869/moteur.wasm":39513306},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4,"mainPack":"index.pck"};
 const GODOT_THREADS_ENABLED = false;
 
 if (GODOT_CONFIG.canvasResizePolicy === 2 && navigator.maxTouchPoints > 0 &&
