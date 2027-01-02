@@ -577,7 +577,7 @@ body {
 // Avec destination (retours-beta.json) : ni bouton ni fiche, envoi automatique annoncé au chargement.
 (() => {
     'use strict';
-    const NUMERO = '30', MODE = 'beta';
+    const NUMERO = '31', MODE = 'beta';
     if (MODE!=='beta' || !/^[1-9]\d*$/.test(NUMERO)) return;
     const CLE = 'obole.beta.bilan.'+NUMERO, FILE = 'obole.beta.file.v'+NUMERO;
     const RETOURS = typeof {"url": "https://docs.google.com/forms/d/e/1FAIpQLSeOGTlbOfEKRk5KOCtWxsGdMwyBtq_kN4THfG0LidNHnPBvMw/formResponse", "champ": "entry.2142863235"} === 'undefined' ? null : {"url": "https://docs.google.com/forms/d/e/1FAIpQLSeOGTlbOfEKRk5KOCtWxsGdMwyBtq_kN4THfG0LidNHnPBvMw/formResponse", "champ": "entry.2142863235"}, AUTO = Boolean(RETOURS);
@@ -1317,7 +1317,7 @@ body {
 // leur contenu : une nouvelle bêta ne fait retélécharger que ce qui a changé.
 (() => {
     'use strict';
-    const PAQUETS = [{"nom": "partie", "url": "../index.contenu/partie-9b865081d605.pck", "octets": 76636044, "maj": {"base": "../index.contenu/partie-fd8637d8b28d.pck", "url": "../index.contenu/maj-df0340f632e94fc089f9d20a.bin", "octets": 3222969, "sha256": "9b865081d6055c7eb9f2360ca944beb025c6cd62ceda2c00f49b6e704b3d452a"}}, {"nom": "suite", "url": "../index.contenu/suite-9f0a27709798.pck", "octets": 26969532, "maj": {"base": "../index.contenu/suite-c61a4cbed05e.pck", "url": "../index.contenu/maj-5ee739a764f1865567813589.bin", "octets": 88394, "sha256": "9f0a27709798259ab98a6f07a62ff2ab5c540a0c3e195ab29af79b0e780d77cb"}}], CACHE = 'obole-contenu';
+    const PAQUETS = [{"nom": "partie", "url": "../index.contenu/partie-ae8e4d3a5a99.pck", "octets": 75234092, "maj": {"base": "../index.contenu/partie-9b865081d605.pck", "url": "../index.contenu/maj-422550bae56610823b31bbc9.bin", "octets": 97024, "sha256": "ae8e4d3a5a9917c8717003ea329492cc653714a7f50112ee3cb11e8eb7001f7d"}}, {"nom": "suite", "url": "../index.contenu/suite-206707e9a114.pck", "octets": 15727932, "maj": {"base": "../index.contenu/suite-9f0a27709798.pck", "url": "../index.contenu/maj-844b948bc2f8b6d8ffc0c0c9.bin", "octets": 75778, "sha256": "206707e9a114b8071b9ec2f6ecf47ff1be4891a9b3e7eecec902c0829871fb6e"}}], CACHE = 'obole-contenu';
     const q = PAQUETS.map(p => ({...p, recus:0, donnees:null, pret:false}));
     const mesures = {}, t0 = performance.now(), depuis = () => Math.round(performance.now()-t0);
     const attendre = ms => new Promise(k => setTimeout(k, ms));
@@ -1490,10 +1490,99 @@ body {
     };
 })();
 
+// Gravures de coffre de la bêta. Une requête par objet effectivement proposé.
+// L'URL reste liée à la version. Le cache est commun aux gravures bit à bit identiques.
+(() => {
+    'use strict';
+    const index = {"0024f2423a214688":["ed7f08aa624895f11f89847f03b1bfe0b7e86208e866f6b01452ba150b6759c4",98252],"02dd84f317652c5d":["0d23fc38fba23f63d9ccb07c59f85c4a6ebbb202af41c7e619138118e482bb7b",120220],"044e44806a8ffa02":["f41acf3fe26f5f65f07618a73ba6281a2b5c0be7281a40bd314dbeda66a90424",114220],"0604de990006b4e9":["040a32305c44a6924da1ef890de134cfb1bab31f6047fe34004706d9c6951a23",68348],"07a34b9b6d400987":["3e76f5f2195d21391f63a570f9487c99dbcc9b692790fd08a0be877567f429b6",117164],"0c49e9ddc38cda38":["0d7ceb1837d296afa24a1db2be422b29f061ea30951d506fb0919c0db64ef9f2",126860],"0c8b3178dc71f2a3":["4c5844e02773ebdf222339184fda2ec204467926f5b31d16711322c93937cb82",107532],"0f040b5512f640b2":["792c62c961cb4be6e81b82bcffcad6b6cd1214f5f6acdd6139b796258d1c8031",117772],"14a7d8aa0980c793":["97095beedb7c112d3017d164049841b289bd8ddb3c7744d3e91083d10760bb5c",96188],"18728c77542b46cf":["d9e8da643aa4db5b1ec0e2bf93599dcb5d3464accb93f440ebcecfdc0ab278b5",106204],"18c23094512a10be":["e4e742c7ecbec765695be0a4729e03148d0190f372c2afdc6363e8277184c33d",94684],"1e68353e8cdcd613":["9965e1ee68957adab4efa499f8c0918be9fc42cdaf8ae82dc93fb27dd9474521",128188],"219e727e2f849b4e":["364f303a8f5b5dd2cd88f853364c9aac624c26231d4f0a38c9fab3f964a11c6c",117164],"33587b372543db61":["eafb49d15dfc8e767ba459215df3352cb3d57e7e21cb476de5b48fbf673d0024",105452],"3d48efcc42e28879":["956bd71d99b8f72c019eb476ac55387f17fa1e5897f8b9a849c230dff068e2c3",96332],"3d7b9ea47fa92e00":["94e37124162f1190cff3fd0dccbf27f79df002cd5b84366e3d7bad93b45bec7a",131244],"42b5eb6b2c97f5b9":["7312cd03e93ce648319c5c1afb82c0d0451ba88c9c2c684cad1a17e284214ece",133820],"434c9d0870ebd934":["b8517cd27aac55928276ea3172f03b234240f10ec15303830e282ba30d453cdf",103612],"4ada861cdb5b2b52":["5cecb54402060c6b7a7fc084b898e5a12d331fac47fb4bc2c3265304602a0ea0",118860],"4daede6dfcd710ad":["f12d6dc5b93965a4af380591627c7be1b853fff1960523e674c1d7a3a2217871",100444],"5089bb3974d04343":["e9a758eb826f1af5ef264223601c6ca1f66ab5be27f299cbc8ec07ca8b39a6e7",93148],"5d0947b41d274ce7":["6f66e14ef097add2e387752d231d54fd118623e42b3a5712d61f60dbe61f9ce8",110764],"62d769662598e40a":["70ee6121f7faa26c128360f33c89636bda2bd6ba9310ea786d714c9db7d22302",99964],"69fdc777982febff":["1284695401c07f0651c66973071e35e6d08fedd3484894145533bc6f7be4d5e2",112204],"6aa3c3217ac684f2":["4068ac0a3404babfe72e797276a719e687206609498bb39cc56390384154c9fb",109612],"7162c20cc061b829":["f338ae24a903f29237af3467270a1c51315365d4f789f2587d290618f6e6fb42",112764],"72fce29527bf70db":["60ec29608e79ef7d406ddeed9a6d20255cedd75d53926a2368379bc1eb4830e7",112684],"783bc22b55b4da87":["febcb51d1ab92215cdfa9381c821dc474bb62a9148d18be462da0090e260b36a",123148],"7fabf1991a315cae":["22799e73f8ad1f01c2d7001080015fda9db5e04405134fe6807d40e4c005a3a5",121692],"848c35b08ed0f371":["0b96423b8582a29e6e400ab22c447ea093b1e3e036202c2b85f2a692998dfb58",112780],"94914b6ca1049283":["479cec34afb2504b8229ade7367aaf910a6a7f26a4acbb08824c25f4b1efe8b4",99628],"97853aefcd977d4d":["1e153f89a17399f84fe59ecb7a96389f543ed12e11d888d528a2affa98295bfd",119500],"9e28fb0a6ace2674":["cbe5212952c596b449710f256972d42fcc72549e1032fdeda236e4cdc28e5f59",126268],"a387795489793873":["df085eae51c4a8f90e554dbf669bf325b6e3e19f50cb989527c4dd08c9af1879",126332],"aa05869933f1c82f":["260be117a418f5686f5f26abe7751ea7358f408ab90380b4e8a7d7312fb2edd0",131276],"b5c480a5fbb168da":["3b082e9e2f56ae00dd1cb732d46ae554b45108a420c0d596b20a1fb625e24075",98268],"ba6e8bd4bc4f2f3f":["2cd457078b37fde74c79da713546a9db8839924999fc2f619db5ee5f4178b3e1",120412],"c05249be10e0aa2a":["6ea19664095b2c5bdb8c68af2769e9628229f48d5ab5a209dcce2daf918595b8",119820],"c0b40e592c3efd9e":["b46f942b957f043de892dff52ec64a933fdcd32a1cc3b3685a4e3f016ce533ed",109212],"c0e0fec498daa88e":["d90fa5f6a08fe8789e807c9cefa30c9a9e1ae048da2a0ae5269904913fc6a619",120300],"ca18418e35e7aa4e":["c434a46cded5391dfbd3e1e48e15690a9f635680de40acfa0f95a06539e340de",113212],"cbcf6860e3c53444":["68e50549411b2f3cda68b7816e88d1c46e8c88ab8ece5fba72ad4200e92ad3c1",112300],"d03765453806e686":["f1bb7b7d61e27da12c7a688974b0d34bfe54c47b5c8f8edcdbdf4bf6aef6d683",94428],"dae903d140c58b21":["e2878c7077c1bb0d8c1c10e330cc83216190ba18b245c82ec1d24a892040b7cb",126828],"df686709531bb32c":["b884d0c37238c2c1667e49933124700ce7616239a01beb5eaf625eacf6edd0bd",105404],"eb791ac4aa37ee9b":["445b1cf9e62b0ca3b42fedba793d3ccd672863973288a4eaef36e30e39b2b696",109420],"ebfa5f8c4bf2f9b8":["af2edc2c16f2f2d8be1852d459bd2d769572fef47e84fecae65dbf97b165bdb7",117676],"ec9fd5c4d811f138":["cae64dfa584d44f1ccddeb39474da04fb604222b56e2e97652c3dd1ede9ffc71",103564],"ed162f6c80f1468a":["34e08923d20f9b80b3390e14d09112479b40b0e7ad01de3a451658d5f0fd2b6c",109852],"ed95141d60051b03":["b320ac0dbc17596e8f186dfec862e46f02d8a299032ee0a5f617bde880834e47",102124],"ede7f0ecbb68b698":["87a98a6a87b0ccfad686f43bf19850f3a6d2d3e641f7b6ce377ae3bd37044795",110860],"ef0b0b6147ad5b35":["5cb1376e097d729c9a4a81ea25bb736364fc3dbe92bf2266bacc70d33cb95845",99916],"f25da223aef9195e":["ab4d25c9aeeeecfee766584fb0b105050159515ad73210f7389cb11605e1e2d9",122556],"ff303f41d11e31f4":["5eb5aa7aa38ec517aca87cfd020c75d614afd09af6dddadda3c2ce628ad6f69b",103132]}, nomCache = 'obole-gravures';
+    const liste = new Map(), attente = [];
+    let enCours = 0;
+    const ouvrir = async () => {
+        try { return await globalThis.caches?.open(nomCache); } catch (_) { return null; }
+    };
+    const adresse = p => new URL('./objets/'+p.sha.slice(0,24)+'.pck',location.href).href;
+    const cle = p => new URL('../index.contenu/objet-'+p.sha+'.pck',location.href).href;
+    async function valide(p, b) {
+        if (b?.byteLength !== p.taille) return false;
+        const octets = new Uint8Array(b);
+        if (octets[0]!==71 || octets[1]!==68 || octets[2]!==80 || octets[3]!==67 || !(octets[20]&1)) return false;
+        if (!globalThis.crypto?.subtle) return true; // simulation HTTP en Wi-Fi privé
+        const h = new Uint8Array(await crypto.subtle.digest('SHA-256',b));
+        return Array.from(h,x=>x.toString(16).padStart(2,'0')).join('') === p.sha;
+    }
+    async function charger(p) {
+        const c = await ouvrir(), url = cle(p);
+        if (c && !p.ignorer) {
+            const r = await c.match(url).catch(()=>null);
+            if (r) {
+                const b = await r.arrayBuffer().catch(()=>null);
+                if (await valide(p,b)) return b;
+                await c.delete(url).catch(()=>{});
+            }
+        }
+        const ctrl = new AbortController(), timer = setTimeout(()=>ctrl.abort(),15000);
+        try {
+            const r = await fetch(adresse(p),{signal:ctrl.signal,cache:p.ignorer?'reload':'default'});
+            if (!r.ok) throw Error('HTTP '+r.status);
+            const b = await r.arrayBuffer();
+            if (!(await valide(p,b))) throw Error('Gravure incomplète');
+            c?.put(url,new Response(b)).catch(()=>{});
+            return b;
+        } finally { clearTimeout(timer); }
+    }
+    function poursuivre() {
+        while (attente.length && enCours < 4) {
+            const p = attente.shift();
+            enCours++;
+            charger(p).then(b=>{p.b=b;p.erreur=0;},()=>{
+                p.erreur=1;p.ignorer=true;
+                setTimeout(()=>{attente.push(p);poursuivre();},Math.min(8000,1000*2**Math.min(3,p.essais++)));
+            }).finally(()=>{enCours--;poursuivre();});
+        }
+    }
+    function demander(id) {
+        if (!liste.has(id)) {
+            const info = index[id];
+            if (!info) return {erreur:2};
+            const [sha,taille]=info, p={id,sha,taille,erreur:0,essais:0,montages:0};
+            liste.set(id,p);attente.push(p);poursuivre();
+        }
+        return liste.get(id);
+    }
+    window.oboleObjets = {
+        lire(ids) {
+            const demandes=ids.map(demander);
+            let k=demandes.findIndex(p=>p.b && !p.erreur);
+            if (k>=0) {
+                const p=demandes[k];
+                try { engine.copyToFS('/objet-'+p.id+'.pck',p.b); }
+                catch (_) { this.reessayer(p.id); k=-1; }
+            }
+            const statut=Math.max(0,...demandes.map(p=>p.erreur));
+            const total=demandes.reduce((s,p)=>s+(p.taille||0),0);
+            const recus=demandes.reduce((s,p)=>s+(p.b?.byteLength||0),0);
+            return [statut,Math.floor(100*recus/Math.max(1,total)),k].join('|');
+        },
+        monte(id) { liste.get(id).b=null; },
+        reessayer(id) {
+            const p=liste.get(id);
+            p.b=null;p.ignorer=true;
+            if (++p.montages>=3) {p.erreur=2;return;}
+            p.erreur=1;attente.push(p);poursuivre();
+        }
+    };
+    // Éviter d'accumuler des gravures des anciennes éditions.
+    ouvrir().then(async c=>{
+        if (!c) return;
+        const actifs = new Set(Object.values(index).map(([sha])=>cle({sha})));
+        for (const r of await c.keys()) if (!actifs.has(r.url)) await c.delete(r);
+    }).catch(()=>{});
+})();
+
 </script>
 <script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":["--","telephone=1"],"canvasResizePolicy":0,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"../index.moteur-5dadc9c869/moteur","experimentalVK":false,"fileSizes":{"index.pck":13155164,"../index.moteur-5dadc9c869/moteur.wasm":39513306},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4,"mainPack":"index.pck"};
+const GODOT_CONFIG = {"args":["--","telephone=1"],"canvasResizePolicy":0,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"../index.moteur-5dadc9c869/moteur","experimentalVK":false,"fileSizes":{"index.pck":13156220,"../index.moteur-5dadc9c869/moteur.wasm":39513306},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4,"mainPack":"index.pck"};
 const GODOT_THREADS_ENABLED = false;
 
 if (GODOT_CONFIG.canvasResizePolicy === 2 && navigator.maxTouchPoints > 0 &&
